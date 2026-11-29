@@ -73,6 +73,11 @@ See [https://www.gnu.org/licenses/lgpl-2.1.html](https://www.gnu.org/licenses/lg
         <HasRegisterProc Value="True"/>
         <UnitName Value="uSciRestorer"/>
       </Item>
+      <Item>
+        <Filename Value="usciupdater.pas"/>
+        <HasRegisterProc Value="True"/>
+        <UnitName Value="uSciUpdater"/>
+      </Item>
     </Files>
     <RequiredPkgs>
       <Item>

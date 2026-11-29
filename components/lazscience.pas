@@ -10,7 +10,7 @@ interface
 uses
   uSciEdit, uSciPID, uSciReader, uSciReaderDlg, uSciThermoCouple, uSciDM3, 
   uSciDM3Connector, uSciPeriodicTable, uSciPeriodicTableDlg, 
-  uSciPeriodicTableReg, uSciRestorer, LazarusPackageIntf;
+  uSciPeriodicTableReg, uSciRestorer, uSciUpdater, LazarusPackageIntf;
 
 implementation
 
@@ -25,6 +25,7 @@ begin
   RegisterUnit('uSciDM3Connector', @uSciDM3Connector.Register);
   RegisterUnit('uSciPeriodicTableReg', @uSciPeriodicTableReg.Register);
   RegisterUnit('uSciRestorer', @uSciRestorer.Register);
+  RegisterUnit('uSciUpdater', @uSciUpdater.Register);
 end;
 
 initialization
