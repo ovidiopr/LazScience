@@ -1040,46 +1040,63 @@ object FTXTDialog: TFTXTDialog
       Caption = 'Header values:'
       ParentColor = False
     end
-    object vleHeaderVars: TValueListEditor
+    object sgHeaderVars: TStringGrid
       AnchorSideLeft.Control = HeaderVarsLbl
       AnchorSideLeft.Side = asrBottom
       AnchorSideTop.Control = pnHeaderOptions
       Left = 105
       Height = 70
-      Hint = 'Each value is the first number after the text, e.g. Name INT, text "Integration Time (usec):". Use the name in the formulas, e.g. Y = B/INT'
+      Hint = 'Select a number in the source text and use "Set selection as..." > Header value. Its name can be used in the formulas, e.g. Y = B/H1'
       Top = 5
-      Width = 420
+      Width = 480
+      AutoFillColumns = True
       BorderSpacing.Left = 5
       BorderSpacing.Top = 5
+      ColCount = 5
       FixedCols = 0
+      Options = [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goColSizing, goEditing, goSmoothScroll]
       ParentShowHint = False
       RowCount = 2
       ShowHint = True
       TabOrder = 0
-      DisplayOptions = [doColumnTitles, doAutoColResize]
-      KeyOptions = [keyEdit, keyAdd, keyDelete, keyUnique]
-      OnEditingDone = vleHeaderVarsEditingDone
-      TitleCaptions.Strings = (
+      OnEditingDone = sgHeaderVarsEditingDone
+      OnSelectEditor = sgHeaderVarsSelectEditor
+      Cells = (
+        5
+        0
+        0
         'Name'
-        'Text before the value'
+        1
+        0
+        'Line'
+        2
+        0
+        'Column'
+        3
+        0
+        'Length'
+        4
+        0
+        'Value'
       )
     end
-    object lblHeaderValues: TLabel
-      AnchorSideLeft.Control = vleHeaderVars
+    object btnRemoveHeaderVar: TBitBtn
+      AnchorSideLeft.Control = sgHeaderVars
       AnchorSideLeft.Side = asrBottom
-      AnchorSideTop.Control = vleHeaderVars
-      AnchorSideRight.Control = pnHeaderOptions
-      AnchorSideRight.Side = asrBottom
-      Left = 535
-      Height = 70
+      AnchorSideTop.Control = sgHeaderVars
+      Left = 595
+      Height = 27
+      Hint = 'Remove the selected header value'
       Top = 5
-      Width = 430
-      Anchors = [akTop, akLeft, akRight]
-      AutoSize = False
+      Width = 72
+      AutoSize = True
       BorderSpacing.Left = 10
-      BorderSpacing.Right = 5
-      ParentColor = False
-      WordWrap = True
+      Caption = 'Remove'
+      Enabled = False
+      ParentShowHint = False
+      ShowHint = True
+      TabOrder = 1
+      OnClick = btnRemoveHeaderVarClick
     end
   end
   object pmSelectChar: TPopupMenu
@@ -1118,7 +1135,7 @@ object FTXTDialog: TFTXTDialog
       OnClick = miSetAsDateTimeClick
     end
     object miSetAsHeaderValue: TMenuItem
-      Caption = 'Header value (text before a number)'
+      Caption = 'Header value'
       OnClick = miSetAsHeaderValueClick
     end
   end

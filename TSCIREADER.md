@@ -126,6 +126,7 @@ sqrt(B^2 + C^2)
 | `DateSeparator` / `TimeSeparator` | `'/'` / `':'` | Separators used when parsing the `FileDate` timestamp. |
 | `DateTimeLine` / `DateTimeCol` / `DateTimeLength` | `0` / `0` / `0` | Position (0-based line/column) and length of the embedded timestamp substring used by `FileDate`. Length `0` disables `FileDate`. |
 | `DateTimeFormat` | `'dd/mm/yyyy, hh:nn:ss'` | `ScanDateTime` format string used to parse the timestamp substring. |
+| `HeaderVars` | empty | Header values, one `Name=Line,Col,Length` entry each (0-based line and column, like the date/time). The characters at that position, trimmed, are read as a number when a file loads, and `Name` can be used in `XFormula` and `YFormula`. |
 
 `TTXTOptions` is a plain `TPersistent` — copy it with `Assign`, compare two instances with `IsEqual`.
 
@@ -134,6 +135,12 @@ sqrt(B^2 + C^2)
 ## `FileDate`
 
 Many instrument log files embed a timestamp for the whole file/run in a fixed position on a specific line (e.g. column 10 of line 0, 19 characters, `dd/mm/yyyy, hh:nn:ss`), separate from the per-row X/Y data. If `Options.DateTimeLength > 0`, `FileDate` extracts the substring at `DateTimeLine` / `DateTimeCol` (0-based) of that length from the *raw* line text (not from the parsed cells) and parses it with `Options.DateTimeFormat`, `DateSeparator`, and `TimeSeparator`. It returns `0` if the fields are not configured or the substring cannot be parsed.
+
+---
+
+## Header values
+
+A number written once in the file header, such as an integration time or a temperature, can be used in the formulas. Each entry of `Options.HeaderVars` gives a name and a position, `Name=Line,Col,Length`, read like the date/time: the substring at that position of the *raw* line is trimmed and parsed with `Decimal` and `Thousand`. Names must not look like a column (one or two letters) or a formula variable (`X`, `Y`, `I`, `N`, `PI`); `INT` or `T1` are fine. After loading, `HeaderCount`, `HeaderNames[]`, `HeaderValues[]` and `HeaderValueByName` give the values found; a missing number reads as 0 and adds an entry to `Errors`.
 
 ---
 
@@ -148,7 +155,7 @@ Many instrument log files embed a timestamp for the whole file/run in a fixed po
 - A **Header lines** spin edit, and **X/Y column** dropdowns with matching **X/Y label** text fields.
 - **X formula** and **Y formula** text fields. These are visible by default and can be hidden by removing `srdShowFormulas` from `DialogOptions`. After each keystroke (on focus-leave), the formula is compiled and evaluated against the first data row; the result is shown in a status label beneath the fields — green for a valid formula with the computed `X`/`Y` values, red with the error message if the formula is invalid.
 - **Date/Time** fields (separators + a `ScanDateTime` format string) plus a **"Reset Date/Time"** button that restores the defaults. This panel is visible by default and can be hidden by removing `srdDateTimeReading` from `DialogOptions`.
-- **Right-click / "…" menu on the source text preview:** select a single character in the raw text and use the popup menu (or the toolbar's menu button) to instantly set it as the Delimiter, Comment, Quotation, Decimal, Thousand, Date separator, or Time separator — the fastest way to configure a new file format. Selecting a range of text and choosing **"Date/Time"** from the same menu records that selection's line/column/length as the `DateTimeLine` / `DateTimeCol` / `DateTimeLength` fields, so the parsed file timestamp is shown live in the data-panel label.
+- **Right-click / "…" menu on the source text preview:** select a single character in the raw text and use the popup menu (or the toolbar's menu button) to instantly set it as the Delimiter, Comment, Quotation, Decimal, Thousand, Date separator, or Time separator — the fastest way to configure a new file format. Selecting a range of text and choosing **"Date/Time"** from the same menu records that selection's line/column/length as the `DateTimeLine` / `DateTimeCol` / `DateTimeLength` fields, so the parsed file timestamp is shown live in the data-panel label. With `srdHeaderValues`, choosing **"Header value"** adds the selected number to the header values list, named `H1`, `H2`, …; the list shows its line, column, length and the value read, the name can be edited, and **Remove** deletes the selected entry.
 - A **Load** button (enabled only when an `OpenDialog` has been assigned) to browse for a different file, and a **Refresh** button to re-run parsing with the current settings.
 - **Accept/Cancel** buttons; `Execute` returns whether the user accepted.
 
@@ -185,6 +192,7 @@ A set controlling which sections of the dialog are active:
 | `srdDateTimeReading` | Shows the Date/Time panel and parses `FileDate` live |
 | `srdAutoSaveConfig` | Writes and reads the per-directory `.cfg` file |
 | `srdShowFormulas` | Shows the X/Y formula fields and live formula feedback |
+| `srdHeaderValues` | Shows the header values list and its "Header value" menu item (not in the default set) |
 
 Remove any element to hide the corresponding section of the dialog UI. The underlying data (formulas, date/time settings) is still honoured by `TSciReader` even when hidden from the dialog.
 

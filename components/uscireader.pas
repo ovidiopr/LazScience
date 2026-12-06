@@ -57,7 +57,7 @@ type
     property DateTimeFormat: String read FDateTimeFormat write FDateTimeFormat;
     // Use the file modification time when no date is set or found in the file
     property FileDateFallback: Boolean read FFileDateFallback write FFileDateFallback;
-    // Name=Text pairs: the number after Text in the file is the variable Name
+    // Name=Line,Col,Length: the number at that position (0-based, like the date) is the variable Name
     property HeaderVars: TStrings read GetHeaderVars write SetHeaderVars;
     // Drop rows whose X or Y is not a number (text, blank or invalid result)
     property SkipInvalidRows: Boolean read FSkipInvalidRows write FSkipInvalidRows;
@@ -98,7 +98,6 @@ type
     function EnsureXFormula: TFormula;
     function EnsureYFormula: TFormula;
     function YExtraNames: TStringArray;
-    function FindHeaderNumber(const Key: String; out V: Double): Boolean;
     procedure ComputeHeaderValues;
     function CellIsNumber(ACol, ARow: Integer): Boolean;
     procedure RemoveInvalidRows;
@@ -117,6 +116,8 @@ type
     function FileDate: TDateTime;
     // True if X and Y of the row come from numbers and are finite
     function RowIsValid(ARow: Integer): Boolean;
+    // Number at a header position ('Line,Col,Length'), trimmed; False if there is none
+    function ReadHeaderNumber(const APos: String; out V: Double): Boolean;
     // Header value by name, or ADefault when it is not defined
     function HeaderValueByName(const AName: String; ADefault: Double = 0.0): Double;
 
@@ -144,6 +145,11 @@ type
 function ColumnLetter(ColIndex: Integer): String;
 // Header value names must not clash with column names or formula variables
 function IsValidHeaderName(const AName: String): Boolean;
+// Header value positions are stored as 'Line,Col,Length' (0-based line and column)
+function EncodeHeaderPos(ALine, ACol, ALength: Integer): String;
+function DecodeHeaderPos(const APos: String; out ALine, ACol, ALength: Integer): Boolean;
+// Position for messages, with 1-based line and column
+function HeaderPosText(const APos: String): String;
 
 procedure Register;
 
@@ -194,6 +200,41 @@ begin
   if AllLetters and (Length(U) <= 2) then Exit;
 
   Result := True;
+end;
+
+function EncodeHeaderPos(ALine, ACol, ALength: Integer): String;
+begin
+  Result := Format('%d,%d,%d', [ALine, ACol, ALength]);
+end;
+
+function DecodeHeaderPos(const APos: String; out ALine, ACol, ALength: Integer): Boolean;
+var
+  S: String;
+  p1, p2: Integer;
+begin
+  ALine := 0;
+  ACol := 0;
+  ALength := 0;
+  S := Trim(APos);
+  p1 := Pos(',', S);
+  p2 := Pos(',', Copy(S, p1 + 1, MaxInt));
+  if p2 > 0 then
+    Inc(p2, p1);
+  Result := (p1 > 0) and (p2 > p1) and
+            TryStrToInt(Trim(Copy(S, 1, p1 - 1)), ALine) and
+            TryStrToInt(Trim(Copy(S, p1 + 1, p2 - p1 - 1)), ACol) and
+            TryStrToInt(Trim(Copy(S, p2 + 1, MaxInt)), ALength) and
+            (ALine >= 0) and (ACol >= 0) and (ALength > 0);
+end;
+
+function HeaderPosText(const APos: String): String;
+var
+  ALine, ACol, ALength: Integer;
+begin
+  if DecodeHeaderPos(APos, ALine, ACol, ALength) then
+    Result := Format('line %d, column %d (%d characters)', [ALine + 1, ACol + 1, ALength])
+  else
+    Result := Format('invalid position "%s"', [APos]);
 end;
 
 { TTXTOptions }
@@ -681,56 +722,36 @@ begin
   SetLength(FData, n);
 end;
 
-// First number after Key on the first line that contains Key (case-insensitive)
-function TSciReader.FindHeaderNumber(const Key: String; out V: Double): Boolean;
+function TSciReader.ReadHeaderNumber(const APos: String; out V: Double): Boolean;
 var
-  i, p, s: Integer;
-  Line, UKey, NumStr: String;
+  ALine, ACol, ALength: Integer;
+  NumStr: String;
   FS: TFormatSettings;
 begin
   Result := False;
   V := 0.0;
-  UKey := UpperCase(Trim(Key));
-  if UKey = '' then Exit;
+  if not DecodeHeaderPos(APos, ALine, ACol, ALength) then Exit;
+  if (ALine >= FLines.Count) or (ALength <= 0) then Exit;
+
+  // The characters at the position, from the raw line like the date
+  NumStr := Trim(Copy(FLines[ALine], ACol + 1, ALength));
+  if NumStr = '' then Exit;
+  if FOptions.Thousand <> #0 then
+    NumStr := StringReplace(NumStr, FOptions.Thousand, '', [rfReplaceAll]);
+  if FOptions.Decimal <> '.' then
+    NumStr := StringReplace(NumStr, FOptions.Decimal, '.', [rfReplaceAll]);
 
   FS := DefaultFormatSettings;
   FS.DecimalSeparator := '.';
   FS.ThousandSeparator := #0;
-
-  for i := 0 to FLines.Count - 1 do
-  begin
-    Line := FLines[i];
-    p := Pos(UKey, UpperCase(Line));
-    if p = 0 then Continue;
-
-    // Skip to the first character that can start a number
-    p := p + Length(UKey);
-    while (p <= Length(Line)) and not (Line[p] in ['0'..'9', '+', '-', '.', FOptions.Decimal]) do
-      Inc(p);
-
-    s := p;
-    if (p <= Length(Line)) and (Line[p] in ['+', '-']) then Inc(p);
-    while (p <= Length(Line)) and (Line[p] in ['0'..'9', '.', FOptions.Decimal]) do Inc(p);
-    if (p <= Length(Line)) and (Line[p] in ['e', 'E']) then
-    begin
-      Inc(p);
-      if (p <= Length(Line)) and (Line[p] in ['+', '-']) then Inc(p);
-      while (p <= Length(Line)) and (Line[p] in ['0'..'9']) do Inc(p);
-    end;
-
-    NumStr := Copy(Line, s, p - s);
-    if FOptions.Decimal <> '.' then
-      NumStr := StringReplace(NumStr, FOptions.Decimal, '.', [rfReplaceAll]);
-    Result := TryStrToFloat(NumStr, V, FS);
-    if not Result then V := 0.0;
-    Exit;
-  end;
+  Result := TryStrToFloat(NumStr, V, FS);
+  if not Result then V := 0.0;
 end;
 
 procedure TSciReader.ComputeHeaderValues;
 var
   i, n: Integer;
-  AName, AKey: String;
+  AName, APos: String;
   V: Double;
 begin
   SetLength(FHeaderNames, 0);
@@ -739,7 +760,7 @@ begin
   for i := 0 to FOptions.HeaderVars.Count - 1 do
   begin
     AName := Trim(FOptions.HeaderVars.Names[i]);
-    AKey := FOptions.HeaderVars.ValueFromIndex[i];
+    APos := FOptions.HeaderVars.ValueFromIndex[i];
     if AName = '' then Continue;
 
     if not IsValidHeaderName(AName) then
@@ -749,8 +770,8 @@ begin
     end;
 
     // Missing values read as 0 so the formulas still compile
-    if not FindHeaderNumber(AKey, V) then
-      FErrors.Add(Format('Header value "%s": no number found after "%s"', [AName, AKey]));
+    if not ReadHeaderNumber(APos, V) then
+      FErrors.Add(Format('Header value "%s": no number at %s', [AName, HeaderPosText(APos)]));
 
     n := Length(FHeaderNames);
     SetLength(FHeaderNames, n + 1);

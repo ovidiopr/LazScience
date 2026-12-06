@@ -8,10 +8,10 @@ interface
 uses
   Classes, SysUtils, FileUtil, Forms, Controls, Graphics, Dialogs, StdCtrls,
   ExtCtrls, Grids, Buttons, Spin, IniFiles, Menus, uSciReader, Math,
-  DividerBevel, ValEdit;
+  DividerBevel;
 
 type
-  TSciReaderDlgOption = (srdDateTimeReading, srdAutoSaveConfig, srdShowFormulas);
+  TSciReaderDlgOption = (srdDateTimeReading, srdAutoSaveConfig, srdShowFormulas, srdHeaderValues);
   TSciReaderDlgOptions = set of TSciReaderDlgOption;
 
   { TCharListOptions }
@@ -85,8 +85,8 @@ type
     miSetAsHeaderValue: TMenuItem;
     pnHeaderOptions: TPanel;
     HeaderVarsLbl: TLabel;
-    lblHeaderValues: TLabel;
-    vleHeaderVars: TValueListEditor;
+    sgHeaderVars: TStringGrid;
+    btnRemoveHeaderVar: TBitBtn;
     pnDatTimOptions: TPanel;
     pnFormulaOptions: TPanel;
     dvFormula: TDividerBevel;
@@ -142,7 +142,9 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure miSetAsDateTimeClick(Sender: TObject);
     procedure miSetAsHeaderValueClick(Sender: TObject);
-    procedure vleHeaderVarsEditingDone(Sender: TObject);
+    procedure sgHeaderVarsEditingDone(Sender: TObject);
+    procedure sgHeaderVarsSelectEditor(Sender: TObject; aCol, aRow: Integer; var Editor: TWinControl);
+    procedure btnRemoveHeaderVarClick(Sender: TObject);
     procedure mmSourceKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure mmSourceMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure txtHeaderChange(Sender: TObject);
@@ -164,6 +166,8 @@ type
     FConfigFile: TFileName;
     FDialogOptions: TSciReaderDlgOptions;
     FUpdating: Boolean;
+    // Header values as Name=Line,Col,Length; the grid shows them
+    FHeaderVars: TStringList;
 
     FDateTimeLine: Integer;
     FDateTimeCol: Integer;
@@ -226,6 +230,7 @@ type
     procedure PosToLineCol(APos: Integer; out ALine, ACol: Integer);
     procedure UpdateFormulaError;
     procedure UpdateHeaderValues;
+    procedure FillHeaderGrid;
   public
     { public declarations }
 
@@ -475,9 +480,8 @@ begin
   pnDatTimOptions.Visible := (srdDateTimeReading in Value);
   miSetAsDateTime.Visible := (srdDateTimeReading in Value);
   pnFormulaOptions.Visible := (srdShowFormulas in Value);
-  // Header values are only used inside formulas
-  pnHeaderOptions.Visible := (srdShowFormulas in Value);
-  miSetAsHeaderValue.Visible := (srdShowFormulas in Value);
+  pnHeaderOptions.Visible := (srdHeaderValues in Value);
+  miSetAsHeaderValue.Visible := (srdHeaderValues in Value);
 end;
 
 function TFTXTDialog.GetOptions: TTXTOptions;
@@ -501,7 +505,7 @@ begin
   FOptionsView.DateTimeLength := DateTimeLength;
   FOptionsView.DateTimeFormat := DateTimeFormat;
   FOptionsView.FileDateFallback := chbFileDateFallback.Checked;
-  FOptionsView.HeaderVars := vleHeaderVars.Strings;
+  FOptionsView.HeaderVars := FHeaderVars;
   FOptionsView.SkipInvalidRows := chbSkipInvalidRows.Checked;
   Result := FOptionsView;
 end;
@@ -796,7 +800,8 @@ begin
     DateTimeLength := Value.DateTimeLength;
     DateTimeFormat := Value.DateTimeFormat;
     chbFileDateFallback.Checked := Value.FileDateFallback;
-    vleHeaderVars.Strings.Assign(Value.HeaderVars);
+    FHeaderVars.Assign(Value.HeaderVars);
+    FillHeaderGrid;
     chbSkipInvalidRows.Checked := Value.SkipInvalidRows;
   finally
     FUpdating := False;
@@ -1019,6 +1024,7 @@ procedure TFTXTDialog.FormCreate(Sender: TObject);
 begin
   FPreviewReader := TSciReader.Create(Self);
   FOptionsView := TTXTOptions.Create;
+  FHeaderVars := TStringList.Create;
 
   // Just in case, ensure that we have a header
   sgView.FixedRows := 1;
@@ -1057,7 +1063,8 @@ begin
   DateTimeLength := 0;
   DateTimeFormat := 'dd/mm/yyyy, hh:nn:ss';
   chbFileDateFallback.Checked := True;
-  vleHeaderVars.Strings.Clear;
+  FHeaderVars.Clear;
+  FillHeaderGrid;
   chbSkipInvalidRows.Checked := False;
   FUpdating := False;
   RefreshView;
@@ -1067,6 +1074,7 @@ procedure TFTXTDialog.FormDestroy(Sender: TObject);
 begin
   FreeAndNil(FPreviewReader);
   FreeAndNil(FOptionsView);
+  FreeAndNil(FHeaderVars);
   FreeAndNil(FCharOptions);
 end;
 
@@ -1085,29 +1093,82 @@ end;
 // The selected text becomes the key of a new header value
 procedure TFTXTDialog.miSetAsHeaderValueClick(Sender: TObject);
 var
-  Key, AName: String;
-  k: Integer;
+  ALine, ACol, k: Integer;
+  AName: String;
 begin
-  Key := Trim(mmSource.SelText);
-  if (Key = '') or (Pos(#10, Key) > 0) or (Pos(#13, Key) > 0) then
+  if (mmSource.SelLength <= 0) or (Pos(#10, mmSource.SelText) > 0) or (Pos(#13, mmSource.SelText) > 0) then
   begin
-    ShowMessage('Select the text that precedes the value, on a single line.');
+    ShowMessage('Select the value in the source text, on a single line.');
     Exit;
   end;
 
+  // Position of the selection, like the date/time
+  PosToLineCol(mmSource.SelStart, ALine, ACol);
+
   // First free default name: H1, H2, ...
   k := 1;
-  while vleHeaderVars.Strings.IndexOfName('H' + IntToStr(k)) >= 0 do
+  while FHeaderVars.IndexOfName('H' + IntToStr(k)) >= 0 do
     Inc(k);
   AName := 'H' + IntToStr(k);
 
-  vleHeaderVars.InsertRow(AName, Key, True);
+  FHeaderVars.Add(AName + '=' + EncodeHeaderPos(ALine, ACol, mmSource.SelLength));
+  FillHeaderGrid;
   RefreshView;
 end;
 
-procedure TFTXTDialog.vleHeaderVarsEditingDone(Sender: TObject);
+// Names are edited in the grid; positions come from the selection
+procedure TFTXTDialog.sgHeaderVarsEditingDone(Sender: TObject);
+var
+  i: Integer;
+  AName: String;
 begin
+  for i := 0 to FHeaderVars.Count - 1 do
+  begin
+    if i + 1 >= sgHeaderVars.RowCount then Break;
+    AName := Trim(sgHeaderVars.Cells[0, i + 1]);
+    if AName <> Trim(FHeaderVars.Names[i]) then
+      FHeaderVars[i] := AName + '=' + FHeaderVars.ValueFromIndex[i];
+  end;
   RefreshView;
+end;
+
+procedure TFTXTDialog.sgHeaderVarsSelectEditor(Sender: TObject; aCol, aRow: Integer; var Editor: TWinControl);
+begin
+  if (aCol <> 0) or (aRow - 1 >= FHeaderVars.Count) then
+    Editor := nil;
+end;
+
+procedure TFTXTDialog.btnRemoveHeaderVarClick(Sender: TObject);
+var
+  i: Integer;
+begin
+  i := sgHeaderVars.Row - 1;
+  if (i < 0) or (i >= FHeaderVars.Count) then Exit;
+  FHeaderVars.Delete(i);
+  FillHeaderGrid;
+  RefreshView;
+end;
+
+// One row per header value: name, 1-based line and column, length and the value found
+procedure TFTXTDialog.FillHeaderGrid;
+var
+  i, c, ALine, ACol, ALength: Integer;
+begin
+  sgHeaderVars.RowCount := Max(2, FHeaderVars.Count + 1);
+  for i := 1 to sgHeaderVars.RowCount - 1 do
+    for c := 0 to sgHeaderVars.ColCount - 1 do
+      sgHeaderVars.Cells[c, i] := '';
+  for i := 0 to FHeaderVars.Count - 1 do
+  begin
+    sgHeaderVars.Cells[0, i + 1] := Trim(FHeaderVars.Names[i]);
+    if DecodeHeaderPos(FHeaderVars.ValueFromIndex[i], ALine, ACol, ALength) then
+    begin
+      sgHeaderVars.Cells[1, i + 1] := IntToStr(ALine + 1);
+      sgHeaderVars.Cells[2, i + 1] := IntToStr(ACol + 1);
+      sgHeaderVars.Cells[3, i + 1] := IntToStr(ALength);
+    end;
+  end;
+  btnRemoveHeaderVar.Enabled := FHeaderVars.Count > 0;
 end;
 
 procedure TFTXTDialog.mmSourceKeyUp(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -1190,7 +1251,7 @@ begin
     FPreviewReader.Options.DateTimeLength := DateTimeLength;
     FPreviewReader.Options.DateTimeFormat := DateTimeFormat;
     FPreviewReader.Options.FileDateFallback := chbFileDateFallback.Checked;
-    FPreviewReader.Options.HeaderVars := vleHeaderVars.Strings;
+    FPreviewReader.Options.HeaderVars := FHeaderVars;
     FPreviewReader.Options.SkipInvalidRows := chbSkipInvalidRows.Checked;
 
     // Load string data directly into the preview
@@ -1265,18 +1326,26 @@ begin
 end;
 
 // Values found in the preview, e.g. 'INT = 100000'
+// Value column: the number found in the previewed text, or why there is none
 procedure TFTXTDialog.UpdateHeaderValues;
 var
   i: Integer;
-  S: String;
+  AName: String;
+  V: Double;
 begin
-  S := '';
-  for i := 0 to FPreviewReader.HeaderCount - 1 do
+  for i := 0 to FHeaderVars.Count - 1 do
   begin
-    if S <> '' then S := S + ';  ';
-    S := S + Format('%s = %g', [FPreviewReader.HeaderNames[i], FPreviewReader.HeaderValues[i]]);
+    if i + 1 >= sgHeaderVars.RowCount then Break;
+    AName := Trim(FHeaderVars.Names[i]);
+    if not IsValidHeaderName(AName) then
+      sgHeaderVars.Cells[4, i + 1] := 'invalid name'
+    else if FHeaderVars.IndexOfName(AName) < i then
+      sgHeaderVars.Cells[4, i + 1] := 'duplicate name'
+    else if FPreviewReader.ReadHeaderNumber(FHeaderVars.ValueFromIndex[i], V) then
+      sgHeaderVars.Cells[4, i + 1] := FloatToStr(V)
+    else
+      sgHeaderVars.Cells[4, i + 1] := 'no number';
   end;
-  lblHeaderValues.Caption := S;
 end;
 
 function TFTXTDialog.Execute: Boolean;
@@ -1388,7 +1457,8 @@ begin
         chbSkipInvalidRows.Checked := Ini.ReadBool('TXTOptions', 'SkipInvalidRows', False);
         HeaderList.Clear;
         Ini.ReadSectionValues('HeaderValues', HeaderList);
-        vleHeaderVars.Strings.Assign(HeaderList);
+        FHeaderVars.Assign(HeaderList);
+        FillHeaderGrid;
       finally
         FUpdating := False;
         HeaderList.Free;
