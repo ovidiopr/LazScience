@@ -285,6 +285,8 @@ procedure TTXTOptions.Assign(Source: TPersistent);
 var
   Src: TTXTOptions;
 begin
+  // Self-assignment would empty HeaderVars, as TStrings.Assign clears first
+  if Source = Self then Exit;
   if Source is TTXTOptions then
   begin
     Src := TTXTOptions(Source);

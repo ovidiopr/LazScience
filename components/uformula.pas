@@ -436,7 +436,7 @@ const
     'sqrt', 'abs', 'sign', 'sqr', 'round', 'trunc', 'frac'
   );
 var
-  Name: String;
+  Name, IdentText: String;
   Arg: TExprNode;
   j: Integer;
   IsFunc: Boolean;
@@ -460,6 +460,7 @@ begin
 
     tkIdent:
       begin
+        IdentText := FTokText;
         Name := LowerCase(FTokText);
         NextToken;
 
@@ -481,7 +482,7 @@ begin
         else
         begin
           if not IsValidVarName(Name) then
-            raise EFormulaError.CreateFmt('Unknown variable "%s"', [FTokText]);
+            raise EFormulaError.CreateFmt('Unknown variable "%s"', [IdentText]);
 
           Result := TVarNode.Create(Name);
           AddUsedVar(Name);
