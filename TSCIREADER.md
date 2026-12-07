@@ -15,8 +15,11 @@ You can use `TSciReader` entirely on its own if you already know a file's format
 
 1. The first `HeaderLines` lines are skipped entirely (not stored as data, not counted as rows).
 2. Any remaining line whose first non-whitespace character equals `Comment` is skipped (set `Comment := #0` to disable comment stripping).
-3. Every other line is split into cells on `Delimiter`, honouring `Quotation` as a quote character if set (`#0` disables quoting).
+3. Every other line is split into cells on `Delimiter`, honoring `Quotation` as a quote character if set (`#0` disables quoting).
 4. If a line fails to split for any reason, the whole raw line is kept as a single cell and a message is added to `Errors` — a malformed row never aborts the whole load.
+5. With `SkipInvalidRows`, rows whose X or Y is not a number are then removed, so `RowCount`, `X` and `Y` only cover valid rows. A row is valid when the X/Y columns (or every column a formula uses) hold numbers and the computed X and Y are finite.
+
+A UTF-8 BOM at the start of the text is ignored.
 
 The parsed result is exposed as:
 
@@ -31,6 +34,7 @@ The parsed result is exposed as:
 | `MaxColCount` | The widest row seen, handy for sizing a grid. |
 | `Errors` / `HasErrors` | Any row-level parse problems encountered while loading, including formula errors. |
 | `FileDate` | See below. |
+| `SourceFileName` | The file loaded by `LoadFromFile` (empty after `LoadFromString`); `FileDate` uses it for its fallback. |
 
 Because `Cells` is the default indexed property, `Reader[col, row]` and `Reader.Cells[col, row]` are equivalent.
 
@@ -50,7 +54,7 @@ The dialog's grid header row shows the letter for each column so the user always
 
 ### When no formula is set
 
-If `XFormula` is empty, `X[ARow]` returns `Value[Options.XCol, ARow]` — the raw numeric value of the column at index `XCol`. Likewise for `YFormula` / `YCol`. This is the same behaviour as before formulas were added, so existing code is unaffected.
+If `XFormula` is empty, `X[ARow]` returns `Value[Options.XCol, ARow]` — the raw numeric value of the column at index `XCol`. Likewise for `YFormula` / `YCol`. This is the same behavior as before formulas were added, so existing code is unaffected.
 
 ### When a formula is set
 
@@ -90,7 +94,7 @@ A / 1000
 # Y formula: subtract a baseline held in column C from the signal in column B
 B - C
 
-# Y formula: normalise to X (already computed as seconds)
+# Y formula: normalize to X (already computed as seconds)
 B / X
 
 # Y formula: calibrated thermocouple reading (linear correction)
@@ -124,9 +128,11 @@ sqrt(B^2 + C^2)
 | `XFormula` | `''` | Formula expression for computing `X[ARow]`. Empty means fall back to `Value[XCol, ARow]`. |
 | `YFormula` | `''` | Formula expression for computing `Y[ARow]`. Empty means fall back to `Value[YCol, ARow]`. Column `X` is also available in this formula. |
 | `DateSeparator` / `TimeSeparator` | `'/'` / `':'` | Separators used when parsing the `FileDate` timestamp. |
-| `DateTimeLine` / `DateTimeCol` / `DateTimeLength` | `0` / `0` / `0` | Position (0-based line/column) and length of the embedded timestamp substring used by `FileDate`. Length `0` disables `FileDate`. |
+| `DateTimeLine` / `DateTimeCol` / `DateTimeLength` | `0` / `0` / `0` | Position (0-based line and column) and length of the embedded timestamp substring used by `FileDate`. Column and length count characters, not bytes. Length `0` disables the embedded timestamp. |
 | `DateTimeFormat` | `'dd/mm/yyyy, hh:nn:ss'` | `ScanDateTime` format string used to parse the timestamp substring. |
-| `HeaderVars` | empty | Header values, one `Name=Line,Col,Length` entry each (0-based line and column, like the date/time). The characters at that position, trimmed, are read as a number when a file loads, and `Name` can be used in `XFormula` and `YFormula`. |
+| `FileDateFallback` | `True` | When no timestamp is configured or it cannot be parsed, `FileDate` returns the modification time of `SourceFileName`. |
+| `HeaderVars` | empty | Header values, one `Name=Line,Col,Length` entry each (0-based line and column, like the date/time; column and length count characters). The characters at that position, trimmed, are read as a number when a file loads, and `Name` can be used in `XFormula` and `YFormula`. |
+| `SkipInvalidRows` | `False` | Removes the rows whose X or Y is not a number (text, blank cells or invalid formula results) after loading. |
 
 `TTXTOptions` is a plain `TPersistent` — copy it with `Assign`, compare two instances with `IsEqual`.
 
@@ -134,7 +140,9 @@ sqrt(B^2 + C^2)
 
 ## `FileDate`
 
-Many instrument log files embed a timestamp for the whole file/run in a fixed position on a specific line (e.g. column 10 of line 0, 19 characters, `dd/mm/yyyy, hh:nn:ss`), separate from the per-row X/Y data. If `Options.DateTimeLength > 0`, `FileDate` extracts the substring at `DateTimeLine` / `DateTimeCol` (0-based) of that length from the *raw* line text (not from the parsed cells) and parses it with `Options.DateTimeFormat`, `DateSeparator`, and `TimeSeparator`. It returns `0` if the fields are not configured or the substring cannot be parsed.
+Many instrument log files embed a timestamp for the whole file/run in a fixed position on a specific line (e.g. column 10 of line 0, 19 characters, `dd/mm/yyyy, hh:nn:ss`), separate from the per-row X/Y data. If `Options.DateTimeLength > 0`, `FileDate` extracts the substring at `DateTimeLine` / `DateTimeCol` (0-based) of that length from the *raw* line text (not from the parsed cells) and parses it with `Options.DateTimeFormat`, `DateSeparator`, and `TimeSeparator`. Column and length count characters, so a `µ` or `°` earlier on the line does not shift them.
+
+If the timestamp is not configured or cannot be parsed, `FileDate` returns the modification time of `SourceFileName` when `FileDateFallback` is `True` (the default), using `FileAge`, which behaves the same on Windows, Linux and macOS. It returns `0` when there is no timestamp and the fallback is off, or no file was loaded.
 
 ---
 
@@ -151,10 +159,10 @@ A number written once in the file header, such as an integration time or a tempe
 ### What the dialog shows
 
 - A **raw text preview** (Memo) of the loaded file, and a **grid preview** (StringGrid) showing how it currently parses into rows/columns. The grid header row shows the column letter (`A`, `B`, `C`, …) for each column so the user knows which names to use in formulas. The grid updates live as any option changes.
-- Dropdowns for **Delimiter**, **Comment**, **Quotation**, **Decimal**, **Thousand**, **Date separator**, and **Time separator**, each populated from a customisable candidate list (see `CharOptions` below).
-- A **Header lines** spin edit, and **X/Y column** dropdowns with matching **X/Y label** text fields.
+- Dropdowns for **Delimiter**, **Comment**, **Quotation**, **Decimal**, **Thousand**, **Date separator**, and **Time separator**, each populated from a customizable candidate list (see `CharOptions` below).
+- A **Header lines** spin edit, **X/Y column** dropdowns with matching **X/Y label** text fields, and the **Skip non-numeric rows** checkbox (`SkipInvalidRows`).
 - **X formula** and **Y formula** text fields. These are visible by default and can be hidden by removing `srdShowFormulas` from `DialogOptions`. After each keystroke (on focus-leave), the formula is compiled and evaluated against the first data row; the result is shown in a status label beneath the fields — green for a valid formula with the computed `X`/`Y` values, red with the error message if the formula is invalid.
-- **Date/Time** fields (separators + a `ScanDateTime` format string) plus a **"Reset Date/Time"** button that restores the defaults. This panel is visible by default and can be hidden by removing `srdDateTimeReading` from `DialogOptions`.
+- **Date/Time** fields (separators + a `ScanDateTime` format string) plus a **"Reset Date/Time"** button that restores the defaults. The panel also has the **Use file date if none found** checkbox (`FileDateFallback`). This panel is visible by default and can be hidden by removing `srdDateTimeReading` from `DialogOptions`.
 - **Right-click / "…" menu on the source text preview:** select a single character in the raw text and use the popup menu (or the toolbar's menu button) to instantly set it as the Delimiter, Comment, Quotation, Decimal, Thousand, Date separator, or Time separator — the fastest way to configure a new file format. Selecting a range of text and choosing **"Date/Time"** from the same menu records that selection's line/column/length as the `DateTimeLine` / `DateTimeCol` / `DateTimeLength` fields, so the parsed file timestamp is shown live in the data-panel label. With `srdHeaderValues`, choosing **"Header value"** adds the selected number to the header values list, named `H1`, `H2`, …; the list shows its line, column, length and the value read, the name can be edited, and **Remove** deletes the selected entry.
 - A **Load** button (enabled only when an `OpenDialog` has been assigned) to browse for a different file, and a **Refresh** button to re-run parsing with the current settings.
 - **Accept/Cancel** buttons; `Execute` returns whether the user accepted.
@@ -194,11 +202,11 @@ A set controlling which sections of the dialog are active:
 | `srdShowFormulas` | Shows the X/Y formula fields and live formula feedback |
 | `srdHeaderValues` | Shows the header values list and its "Header value" menu item (not in the default set) |
 
-Remove any element to hide the corresponding section of the dialog UI. The underlying data (formulas, date/time settings) is still honoured by `TSciReader` even when hidden from the dialog.
+Remove any element to hide the corresponding section of the dialog UI. The underlying data (formulas, date/time settings) is still honored by `TSciReader` even when hidden from the dialog.
 
 #### `CharOptions: TCharListOptions`
 
-Controls the candidate lists shown in each dropdown. See **Customising the dropdown choices** below.
+Controls the candidate lists shown in each dropdown. See **Customizing the dropdown choices** below.
 
 #### `Options: TTXTOptions`
 
@@ -213,7 +221,7 @@ SciReaderDlg1.LoadDirConfig(ExtractFileDir(MyFilePath));
 SciReader1.LoadFromFile(MyFilePath);
 ```
 
-### Customising the dropdown choices (`CharOptions`)
+### Customizing the dropdown choices (`CharOptions`)
 
 Each dropdown's list of selectable named characters is configurable via the dialog's `CharOptions` property (a `TCharListOptions`):
 
@@ -275,7 +283,7 @@ If no formulas are needed, use `Reader.Value[XCol, i]` / `Reader.Value[YCol, i]`
    - **FileName** → an initial file to open, if any.
    - **ConfigFile** — optional custom name for the per-directory settings file.
    - **DialogOptions** — choose which panels to show; default `[srdDateTimeReading, srdAutoSaveConfig, srdShowFormulas]` shows everything.
-   - **CharOptions** — customise the dropdown candidate lists if needed.
+   - **CharOptions** — customize the dropdown candidate lists if needed.
 5. Wire a button or menu item to call `SciReaderDlg1.Execute`.
 
 ---
