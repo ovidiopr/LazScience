@@ -5,7 +5,7 @@ unit uSciReader;
 interface
 
 uses
-  Classes, SysUtils, DateUtils, Math, LResources, uFormula;
+  Classes, SysUtils, DateUtils, Math, LResources, LazUTF8, uFormula;
 
 type
   TTXTOptions = class(TPersistent)
@@ -585,7 +585,11 @@ var
   Line, TrimmedLine: String;
 begin
   Clear;
-  FLines.Text := AString; // splits on CRLF/LF/CR uniformly
+  // A UTF-8 BOM is dropped, so columns match the text shown in the dialog
+  if (Length(AString) >= 3) and (AString[1] = #$EF) and (AString[2] = #$BB) and (AString[3] = #$BF) then
+    FLines.Text := Copy(AString, 4, MaxInt)
+  else
+    FLines.Text := AString; // splits on CRLF/LF/CR uniformly
   if AString = '' then Exit;
 
   CellList := TStringList.Create;
@@ -736,7 +740,7 @@ begin
   if (ALine >= FLines.Count) or (ALength <= 0) then Exit;
 
   // The characters at the position, from the raw line like the date
-  NumStr := Trim(Copy(FLines[ALine], ACol + 1, ALength));
+  NumStr := Trim(UTF8Copy(FLines[ALine], ACol + 1, ALength));
   if NumStr = '' then Exit;
   if FOptions.Thousand <> #0 then
     NumStr := StringReplace(NumStr, FOptions.Thousand, '', [rfReplaceAll]);
@@ -826,7 +830,8 @@ begin
   if (FOptions.DateTimeLength > 0) and (Trim(FOptions.DateTimeFormat) <> '') and
      (FOptions.DateTimeLine >= 0) and (FOptions.DateTimeLine < FLines.Count) then
   begin
-    ValueStr := Copy(FLines[FOptions.DateTimeLine], FOptions.DateTimeCol + 1, FOptions.DateTimeLength);
+    // Column and length count characters, as selected in the dialog
+    ValueStr := UTF8Copy(FLines[FOptions.DateTimeLine], FOptions.DateTimeCol + 1, FOptions.DateTimeLength);
     if Trim(ValueStr) <> '' then
     begin
       FS := DefaultFormatSettings;

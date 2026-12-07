@@ -8,7 +8,7 @@ interface
 uses
   Classes, SysUtils, FileUtil, Forms, Controls, Graphics, Dialogs, StdCtrls,
   ExtCtrls, Grids, Buttons, Spin, IniFiles, Menus, uSciReader, Math,
-  DividerBevel;
+  DividerBevel, LazUTF8;
 
 type
   TSciReaderDlgOption = (srdDateTimeReading, srdAutoSaveConfig, srdShowFormulas, srdHeaderValues);
@@ -725,10 +725,11 @@ procedure TFTXTDialog.PosToLineCol(APos: Integer; out ALine, ACol: Integer);
 var
   i, LineStart, LineLen: Integer;
 begin
+  // SelStart counts characters, so lines are measured in characters too
   LineStart := 0;
   for i := 0 to mmSource.Lines.Count - 1 do
   begin
-    LineLen := Length(mmSource.Lines[i]);
+    LineLen := UTF8Length(mmSource.Lines[i]);
     if APos <= LineStart + LineLen then
     begin
       ALine := i;
@@ -742,7 +743,7 @@ begin
   if mmSource.Lines.Count > 0 then
   begin
     ALine := mmSource.Lines.Count - 1;
-    ACol := Length(mmSource.Lines[ALine]);
+    ACol := UTF8Length(mmSource.Lines[ALine]);
   end
   else
   begin
